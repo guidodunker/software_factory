@@ -11,6 +11,8 @@ const MIGRATIONS: string[] = [
      content TEXT NOT NULL,
      created_at TEXT NOT NULL
    )`,
+  // Löschen auf Zeit: NULL = aktiv, sonst ISO-8601-UTC des Löschzeitpunkts.
+  `ALTER TABLE notes ADD COLUMN deleted_at TEXT`,
 ]
 
 export function openDb(path: string): DatabaseSync {
