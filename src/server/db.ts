@@ -13,6 +13,14 @@ const MIGRATIONS: string[] = [
    )`,
   // Löschen auf Zeit: NULL = aktiv, sonst ISO-8601-UTC des Löschzeitpunkts.
   `ALTER TABLE notes ADD COLUMN deleted_at TEXT`,
+  // Tags einer Notiz, klein geschrieben. position hält die Reihenfolge der Eingabe fest.
+  `CREATE TABLE note_tags (
+     note_id TEXT NOT NULL REFERENCES notes(id),
+     position INTEGER NOT NULL,
+     tag TEXT NOT NULL,
+     PRIMARY KEY (note_id, position)
+   );
+   CREATE INDEX note_tags_tag ON note_tags (tag)`,
 ]
 
 export function openDb(path: string): DatabaseSync {

@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react'
 
-type Note = { id: string; title: string; content: string; createdAt: string }
+type Note = { id: string; title: string; content: string; createdAt: string; tags: string[] }
 type DeletedNote = Note & { deletedAt: string }
 
 type View = 'notes' | 'trash'
@@ -10,12 +10,23 @@ function formatDate(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('de-DE')
 }
 
+/** Leerzeichen und Kommas trennen Tags. */
+function parseTags(input: string): string[] {
+  return input.split(/[\s,]+/).filter((tag) => tag.length > 0)
+}
+
+function notesUrl(tag: string | null): string {
+  return tag === null ? '/api/notes' : `/api/notes?tag=${encodeURIComponent(tag)}`
+}
+
 export function App() {
   const [notes, setNotes] = useState<Note[]>([])
   const [trash, setTrash] = useState<DeletedNote[]>([])
   const [view, setView] = useState<View>('notes')
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
+  const [tagsInput, setTagsInput] = useState('')
+  const [activeTag, setActiveTag] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -30,10 +41,31 @@ export function App() {
     })()
   }, [])
 
-  async function loadNotes(): Promise<void> {
-    const response = await fetch('/api/notes')
+  async function loadNotes(tag: string | null = null): Promise<void> {
+    const response = await fetch(notesUrl(tag))
     if (!response.ok) throw new Error('Notizen konnten nicht geladen werden.')
     setNotes((await response.json()) as Note[])
+  }
+
+  /** Filtert die Liste auf einen Tag. Gesetzt wird der Filter nur durch Klick auf einen Tag. */
+  async function filterByTag(tag: string): Promise<void> {
+    setError(null)
+    try {
+      await loadNotes(tag)
+      setActiveTag(tag)
+    } catch {
+      setError('Notizen konnten nicht geladen werden.')
+    }
+  }
+
+  async function showAll(): Promise<void> {
+    setError(null)
+    try {
+      await loadNotes(null)
+      setActiveTag(null)
+    } catch {
+      setError('Notizen konnten nicht geladen werden.')
+    }
   }
 
   async function loadTrash(): Promise<void> {
@@ -46,6 +78,8 @@ export function App() {
     setError(null)
     try {
       await loadTrash()
+      // Der Papierkorb kennt keinen Filter.
+      setActiveTag(null)
       setView('trash')
     } catch {
       setError('Papierkorb konnte nicht geladen werden.')
@@ -55,7 +89,8 @@ export function App() {
   async function showNotes(): Promise<void> {
     setError(null)
     try {
-      await loadNotes()
+      await loadNotes(null)
+      setActiveTag(null)
     } catch {
       setError('Notizen konnten nicht geladen werden.')
     }
@@ -73,7 +108,7 @@ export function App() {
       const response = await fetch('/api/notes', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ title, content }),
+        body: JSON.stringify({ title, content, tags: parseTags(tagsInput) }),
       })
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: string } | null
@@ -81,9 +116,16 @@ export function App() {
         return
       }
       const note = (await response.json()) as Note
-      setNotes((current) => [note, ...current])
+      // Ein aktiver Filter wird aufgehoben, damit die neue Notiz in jedem Fall sichtbar ist.
+      if (activeTag === null) {
+        setNotes((current) => [note, ...current])
+      } else {
+        setActiveTag(null)
+        await loadNotes(null)
+      }
       setTitle('')
       setContent('')
+      setTagsInput('')
     } catch {
       setError('Notiz konnte nicht angelegt werden.')
     }
@@ -157,29 +199,62 @@ export function App() {
               onChange={(event) => setContent(event.target.value)}
             />
           </p>
+          <p>
+            <label htmlFor="tags">Tags</label>
+            <br />
+            <input
+              id="tags"
+              name="tags"
+              value={tagsInput}
+              onChange={(event) => setTagsInput(event.target.value)}
+            />
+          </p>
           <button type="submit">Anlegen</button>
         </form>
       )}
       {error !== null && <p role="alert">{error}</p>}
       {view === 'notes' ? (
-        notes.length === 0 ? (
-          <p>Noch keine Notizen vorhanden.</p>
-        ) : (
-          <ul aria-label="Notizen">
-            {[...notes].reverse().map((note) => (
-              <li key={note.id}>
-                <h2>{note.title}</h2>
-                {note.content !== '' && <p>{note.content}</p>}
-                <p>
-                  <time dateTime={note.createdAt}>{formatDate(note.createdAt)}</time>
-                </p>
-                <button type="button" onClick={() => void handleDelete(note.id)}>
-                  Löschen
-                </button>
-              </li>
-            ))}
-          </ul>
-        )
+        <>
+          {activeTag !== null && (
+            <p>
+              Gefiltert nach Tag: <strong>{activeTag}</strong>{' '}
+              <button type="button" onClick={() => void showAll()}>
+                Alle anzeigen
+              </button>
+            </p>
+          )}
+          {notes.length === 0 ? (
+            activeTag === null ? (
+              <p>Noch keine Notizen vorhanden.</p>
+            ) : (
+              <p>Zu diesem Tag gibt es keine Notizen.</p>
+            )
+          ) : (
+            <ul aria-label="Notizen">
+              {[...notes].reverse().map((note) => (
+                <li key={note.id}>
+                  <h2>{note.title}</h2>
+                  {note.content !== '' && <p>{note.content}</p>}
+                  {note.tags.length > 0 && (
+                    <p>
+                      {note.tags.map((tag) => (
+                        <button key={tag} type="button" onClick={() => void filterByTag(tag)}>
+                          {tag}
+                        </button>
+                      ))}
+                    </p>
+                  )}
+                  <p>
+                    <time dateTime={note.createdAt}>{formatDate(note.createdAt)}</time>
+                  </p>
+                  <button type="button" onClick={() => void handleDelete(note.id)}>
+                    Löschen
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       ) : (
         <section aria-label="Papierkorb">
           <h2>Papierkorb</h2>
