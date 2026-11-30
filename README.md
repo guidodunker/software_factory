@@ -24,6 +24,6 @@ und Regeln. Wer Aufbau oder Regeln ändert, zieht es nach.
 
 ## Regeln
 
-- Tests liegen neben dem Code (`*.test.ts`). API-Tests über `buildApp({ dbPath: ':memory:' })` und `app.inject`.
+- Tests liegen neben dem Code (`*.test.ts`, für die Oberfläche `*.test.tsx`). API-Tests über `buildApp({ dbPath: ':memory:' })` und `app.inject`. Darstellung der Oberfläche über `renderToStaticMarkup` aus `react-dom/server`.
 - SQL nur mit Parametern (`?`), nie mit zusammengesetzten Strings.
 - Nur dieser Stack: TypeScript, Fastify, React mit Vite, SQLite über `node:sqlite`, Vitest. Keine externen Dienste.
