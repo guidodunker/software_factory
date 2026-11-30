@@ -19,6 +19,46 @@ function notesUrl(tag: string | null): string {
   return tag === null ? '/api/notes' : `/api/notes?tag=${encodeURIComponent(tag)}`
 }
 
+/**
+ * Die Notizliste in Anzeigereihenfolge: genau die Reihenfolge aus GET /api/notes,
+ * also die zuletzt angelegte Notiz zuerst. Die Liste wird hier nicht umsortiert.
+ */
+export function NoteList({
+  notes,
+  onFilterTag,
+  onDelete,
+}: {
+  notes: Note[]
+  onFilterTag: (tag: string) => void
+  onDelete: (id: string) => void
+}) {
+  return (
+    <ul aria-label="Notizen">
+      {notes.map((note) => (
+        <li key={note.id}>
+          <h2>{note.title}</h2>
+          {note.content !== '' && <p>{note.content}</p>}
+          {note.tags.length > 0 && (
+            <p>
+              {note.tags.map((tag) => (
+                <button key={tag} type="button" onClick={() => onFilterTag(tag)}>
+                  {tag}
+                </button>
+              ))}
+            </p>
+          )}
+          <p>
+            <time dateTime={note.createdAt}>{formatDate(note.createdAt)}</time>
+          </p>
+          <button type="button" onClick={() => onDelete(note.id)}>
+            Löschen
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function App() {
   const [notes, setNotes] = useState<Note[]>([])
   const [trash, setTrash] = useState<DeletedNote[]>([])
@@ -230,29 +270,11 @@ export function App() {
               <p>Zu diesem Tag gibt es keine Notizen.</p>
             )
           ) : (
-            <ul aria-label="Notizen">
-              {[...notes].reverse().map((note) => (
-                <li key={note.id}>
-                  <h2>{note.title}</h2>
-                  {note.content !== '' && <p>{note.content}</p>}
-                  {note.tags.length > 0 && (
-                    <p>
-                      {note.tags.map((tag) => (
-                        <button key={tag} type="button" onClick={() => void filterByTag(tag)}>
-                          {tag}
-                        </button>
-                      ))}
-                    </p>
-                  )}
-                  <p>
-                    <time dateTime={note.createdAt}>{formatDate(note.createdAt)}</time>
-                  </p>
-                  <button type="button" onClick={() => void handleDelete(note.id)}>
-                    Löschen
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <NoteList
+              notes={notes}
+              onFilterTag={(tag) => void filterByTag(tag)}
+              onDelete={(id) => void handleDelete(id)}
+            />
           )}
         </>
       ) : (
