@@ -166,7 +166,7 @@ export function App() {
           <p>Noch keine Notizen vorhanden.</p>
         ) : (
           <ul aria-label="Notizen">
-            {notes.map((note) => (
+            {[...notes].reverse().map((note) => (
               <li key={note.id}>
                 <h2>{note.title}</h2>
                 {note.content !== '' && <p>{note.content}</p>}
