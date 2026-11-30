@@ -1,6 +1,9 @@
 import { type FormEvent, useEffect, useState } from 'react'
 
 type Note = { id: string; title: string; content: string; createdAt: string }
+type DeletedNote = Note & { deletedAt: string }
+
+type View = 'notes' | 'trash'
 
 function formatDate(iso: string): string {
   const date = new Date(iso)
@@ -9,6 +12,8 @@ function formatDate(iso: string): string {
 
 export function App() {
   const [notes, setNotes] = useState<Note[]>([])
+  const [trash, setTrash] = useState<DeletedNote[]>([])
+  const [view, setView] = useState<View>('notes')
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -24,6 +29,38 @@ export function App() {
       }
     })()
   }, [])
+
+  async function loadNotes(): Promise<void> {
+    const response = await fetch('/api/notes')
+    if (!response.ok) throw new Error('Notizen konnten nicht geladen werden.')
+    setNotes((await response.json()) as Note[])
+  }
+
+  async function loadTrash(): Promise<void> {
+    const response = await fetch('/api/notes/trash')
+    if (!response.ok) throw new Error('Papierkorb konnte nicht geladen werden.')
+    setTrash((await response.json()) as DeletedNote[])
+  }
+
+  async function showTrash(): Promise<void> {
+    setError(null)
+    try {
+      await loadTrash()
+      setView('trash')
+    } catch {
+      setError('Papierkorb konnte nicht geladen werden.')
+    }
+  }
+
+  async function showNotes(): Promise<void> {
+    setError(null)
+    try {
+      await loadNotes()
+    } catch {
+      setError('Notizen konnten nicht geladen werden.')
+    }
+    setView('notes')
+  }
 
   async function handleSubmit(event: FormEvent): Promise<void> {
     event.preventDefault()
@@ -66,53 +103,105 @@ export function App() {
     }
   }
 
+  async function handleRestore(id: string): Promise<void> {
+    setError(null)
+    try {
+      const response = await fetch(`/api/notes/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+      if (!response.ok) {
+        setError('Notiz konnte nicht wiederhergestellt werden.')
+        return
+      }
+      setTrash((current) => current.filter((note) => note.id !== id))
+      await loadNotes()
+    } catch {
+      setError('Notiz konnte nicht wiederhergestellt werden.')
+    }
+  }
+
   return (
     <main>
       <h1>Notizen</h1>
-      <form onSubmit={handleSubmit} aria-label="Notiz anlegen">
-        <p>
-          <label htmlFor="title">Titel</label>
-          <br />
-          <input
-            id="title"
-            name="title"
-            value={title}
-            maxLength={200}
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        </p>
-        <p>
-          <label htmlFor="content">Inhalt</label>
-          <br />
-          <textarea
-            id="content"
-            name="content"
-            value={content}
-            maxLength={10000}
-            rows={4}
-            onChange={(event) => setContent(event.target.value)}
-          />
-        </p>
-        <button type="submit">Anlegen</button>
-      </form>
+      <nav aria-label="Ansicht">
+        {view === 'notes' ? (
+          <button type="button" onClick={() => void showTrash()}>
+            Papierkorb
+          </button>
+        ) : (
+          <button type="button" onClick={() => void showNotes()}>
+            Zurück zu den Notizen
+          </button>
+        )}
+      </nav>
+      {view === 'notes' && (
+        <form onSubmit={handleSubmit} aria-label="Notiz anlegen">
+          <p>
+            <label htmlFor="title">Titel</label>
+            <br />
+            <input
+              id="title"
+              name="title"
+              value={title}
+              maxLength={200}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </p>
+          <p>
+            <label htmlFor="content">Inhalt</label>
+            <br />
+            <textarea
+              id="content"
+              name="content"
+              value={content}
+              maxLength={10000}
+              rows={4}
+              onChange={(event) => setContent(event.target.value)}
+            />
+          </p>
+          <button type="submit">Anlegen</button>
+        </form>
+      )}
       {error !== null && <p role="alert">{error}</p>}
-      {notes.length === 0 ? (
-        <p>Noch keine Notizen vorhanden.</p>
+      {view === 'notes' ? (
+        notes.length === 0 ? (
+          <p>Noch keine Notizen vorhanden.</p>
+        ) : (
+          <ul aria-label="Notizen">
+            {notes.map((note) => (
+              <li key={note.id}>
+                <h2>{note.title}</h2>
+                {note.content !== '' && <p>{note.content}</p>}
+                <p>
+                  <time dateTime={note.createdAt}>{formatDate(note.createdAt)}</time>
+                </p>
+                <button type="button" onClick={() => void handleDelete(note.id)}>
+                  Löschen
+                </button>
+              </li>
+            ))}
+          </ul>
+        )
       ) : (
-        <ul aria-label="Notizen">
-          {notes.map((note) => (
-            <li key={note.id}>
-              <h2>{note.title}</h2>
-              {note.content !== '' && <p>{note.content}</p>}
-              <p>
-                <time dateTime={note.createdAt}>{formatDate(note.createdAt)}</time>
-              </p>
-              <button type="button" onClick={() => void handleDelete(note.id)}>
-                Löschen
-              </button>
-            </li>
-          ))}
-        </ul>
+        <section aria-label="Papierkorb">
+          <h2>Papierkorb</h2>
+          {trash.length === 0 ? (
+            <p>Der Papierkorb ist leer.</p>
+          ) : (
+            <ul aria-label="Gelöschte Notizen">
+              {trash.map((note) => (
+                <li key={note.id}>
+                  <h3>{note.title}</h3>
+                  {note.content !== '' && <p>{note.content}</p>}
+                  <p>
+                    Gelöscht am <time dateTime={note.deletedAt}>{formatDate(note.deletedAt)}</time>
+                  </p>
+                  <button type="button" onClick={() => void handleRestore(note.id)}>
+                    Wiederherstellen
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
     </main>
   )

@@ -6,11 +6,17 @@ const TITLE_MAX = 200
 const CONTENT_MAX = 10_000
 
 export type Note = { id: string; title: string; content: string; createdAt: string }
+export type DeletedNote = Note & { deletedAt: string }
 
 type NoteRow = { id: string; title: string; content: string; created_at: string }
+type DeletedNoteRow = NoteRow & { deleted_at: string }
 
 function toNote(row: NoteRow): Note {
   return { id: row.id, title: row.title, content: row.content, createdAt: row.created_at }
+}
+
+function toDeletedNote(row: DeletedNoteRow): DeletedNote {
+  return { ...toNote(row), deletedAt: row.deleted_at }
 }
 
 /** Prüft die Eingabe für eine neue Notiz. Gibt entweder die geprüften Werte oder eine Fehlermeldung zurück. */
@@ -33,14 +39,31 @@ function validateNoteInput(body: unknown): { title: string; content: string } | 
   return { title: trimmedTitle, content: normalizedContent }
 }
 
+/** `changes` ist je nach Treiber `number` oder `bigint`. */
+function changed(result: { changes: number | bigint }): boolean {
+  return BigInt(result.changes) > 0n
+}
+
 export function registerRoutes(app: FastifyInstance, db: DatabaseSync): void {
   app.get('/api/health', async () => ({ status: 'ok' }))
 
   app.get('/api/notes', async () => {
     const rows = db
-      .prepare('SELECT id, title, content, created_at FROM notes ORDER BY created_at DESC, seq DESC')
+      .prepare(
+        'SELECT id, title, content, created_at FROM notes WHERE deleted_at IS NULL ORDER BY created_at DESC, seq DESC',
+      )
       .all() as unknown as NoteRow[]
     return rows.map(toNote)
+  })
+
+  // Statisches Segment vor der Parameter-Route, damit /api/notes/trash nicht als id gelesen wird.
+  app.get('/api/notes/trash', async () => {
+    const rows = db
+      .prepare(
+        'SELECT id, title, content, created_at, deleted_at FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, seq DESC',
+      )
+      .all() as unknown as DeletedNoteRow[]
+    return rows.map(toDeletedNote)
   })
 
   app.post('/api/notes', async (request, reply) => {
@@ -61,12 +84,29 @@ export function registerRoutes(app: FastifyInstance, db: DatabaseSync): void {
     return await reply.code(201).send(note)
   })
 
+  // Löschen auf Zeit: Die Notiz bleibt in der Datenbank und wird nur mit einem Löschzeitpunkt markiert.
   app.delete('/api/notes/:id', async (request, reply) => {
     const { id } = request.params as { id: string }
-    const result = db.prepare('DELETE FROM notes WHERE id = ?').run(id)
-    if (result.changes === 0n || result.changes === 0) {
+    const result = db
+      .prepare('UPDATE notes SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL')
+      .run(new Date().toISOString(), id)
+    if (!changed(result)) {
       return await reply.code(404).send({ error: 'Notiz nicht gefunden.' })
     }
     return await reply.code(204).send()
+  })
+
+  app.post('/api/notes/:id/restore', async (request, reply) => {
+    const { id } = request.params as { id: string }
+    const result = db
+      .prepare('UPDATE notes SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL')
+      .run(id)
+    if (!changed(result)) {
+      return await reply.code(404).send({ error: 'Gelöschte Notiz nicht gefunden.' })
+    }
+    const row = db
+      .prepare('SELECT id, title, content, created_at FROM notes WHERE id = ?')
+      .get(id) as unknown as NoteRow
+    return await reply.code(200).send(toNote(row))
   })
 }
