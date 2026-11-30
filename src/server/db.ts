@@ -3,7 +3,15 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /** Jede Schemaänderung ist ein neuer Eintrag am Ende. Bestehende Einträge nie ändern: Sie liefen schon. */
-const MIGRATIONS: string[] = []
+const MIGRATIONS: string[] = [
+  `CREATE TABLE notes (
+     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+     id TEXT NOT NULL UNIQUE,
+     title TEXT NOT NULL,
+     content TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   )`,
+]
 
 export function openDb(path: string): DatabaseSync {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
