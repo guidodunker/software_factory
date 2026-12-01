@@ -1,5 +1,5 @@
 // #1
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
@@ -19,10 +19,17 @@ async function anlegen(
   return await response.json()
 }
 
-/** Titel aller Notizen der Liste in Anzeigereihenfolge, gefiltert auf das eigene Präfix. */
-async function eigeneTitel(page: Page, praefix: string): Promise<string[]> {
-  const titel = await page.getByRole('list', { name: 'Notizen' }).getByRole('heading').allTextContents()
-  return titel.filter((t) => t.includes(praefix))
+/**
+ * Überschriften der eigenen Notizen in Anzeigereihenfolge, gefiltert auf das eigene Präfix.
+ * Liefert einen Locator statt gelesener Texte, damit `toHaveText` auf das Nachladen der Liste
+ * wartet: Vor der Antwort auf GET /api/notes gibt es die Liste noch gar nicht.
+ */
+function eigeneTitel(page: Page, praefix: string): Locator {
+  return page
+    .getByRole('list', { name: 'Notizen' })
+    .getByRole('listitem')
+    .filter({ hasText: praefix })
+    .getByRole('heading')
 }
 
 test('AK1: leere Liste zeigt Formular und Hinweis, GET /api/notes liefert 200 und eine Liste', async ({
@@ -96,11 +103,11 @@ test('AK3: mehrere Notizen erscheinen in stabiler Reihenfolge, zuletzt angelegte
   )
 
   await page.goto('/')
-  expect(await eigeneTitel(page, praefix)).toEqual(erwartet)
+  await expect(eigeneTitel(page, praefix)).toHaveText(erwartet)
 
   // Dieselbe Reihenfolge nach erneutem Laden aus der Datenbank.
   await page.reload()
-  expect(await eigeneTitel(page, praefix)).toEqual(erwartet)
+  await expect(eigeneTitel(page, praefix)).toHaveText(erwartet)
 })
 
 test('AK4: Löschen entfernt nur diese Notiz, DELETE antwortet 204 und danach 404', async ({ page, request }) => {
@@ -136,14 +143,16 @@ test('AK5: leerer Titel zeigt eine Fehlermeldung, die Liste bleibt unverändert,
   await anlegen(request, vorhanden, 'unverändert')
 
   await page.goto('/')
-  const vorher = await eigeneTitel(page, praefix)
+  // Die erwartete Liste steht erst fest, wenn die Notizen nachgeladen sind.
+  const eigene = eigeneTitel(page, praefix)
+  await expect(eigene).toHaveText([vorhanden])
 
   await page.getByLabel('Titel').fill('   ')
   await page.getByLabel('Inhalt').fill(`${praefix}-darf-nicht-entstehen`)
   await page.getByRole('button', { name: 'Anlegen' }).click()
 
   await expect(page.getByRole('alert')).toBeVisible()
-  expect(await eigeneTitel(page, praefix)).toEqual(vorher)
+  await expect(eigene).toHaveText([vorhanden])
 
   const leer = await request.post('/api/notes', { data: { title: '', content: '' } })
   expect(leer.status()).toBe(400)
